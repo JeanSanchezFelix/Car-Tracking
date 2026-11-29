@@ -1,0 +1,102 @@
+"""Every call the frontend makes to the Phase II REST API lives here.
+
+The web application never talks to PostgreSQL directly; it only uses these helpers.
+"""
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+
+import requests
+import streamlit as st
+
+API_BASE_URL = os.environ.get(
+    "API_BASE_URL", "https://car-tracking-290t.onrender.com/api/v1"
+).rstrip("/")
+
+TIMEOUT = 60  # Render free instances can take a while to wake up
+PAGE_SIZE = 500
+
+
+class ApiError(Exception):
+    pass
+
+
+def _get(path: str, params: dict | None = None) -> dict:
+    try:
+        response = requests.get(f"{API_BASE_URL}{path}", params=params, timeout=TIMEOUT)
+    except requests.RequestException as exc:
+        raise ApiError(f"Could not reach the REST API: {exc}") from exc
+    if response.status_code != 200:
+        try:
+            detail = response.json().get("detail", response.text)
+        except ValueError:
+            detail = response.text
+        raise ApiError(f"API error {response.status_code}: {detail}")
+    return response.json()
+
+
+def _get_all(path: str, params: dict | None = None) -> list[dict]:
+    """Walk limit/offset pages until every item has been read."""
+    params = dict(params or {})
+    items: list[dict] = []
+    offset = 0
+    while True:
+        page = _get(path, {**params, "limit": PAGE_SIZE, "offset": offset})
+        items.extend(page["items"])
+        offset += PAGE_SIZE
+        if offset >= page["count"] or not page["items"]:
+            return items
+
+
+def bbox_to_param(bbox: tuple[float, float, float, float] | None) -> str | None:
+    return None if bbox is None else ",".join(str(v) for v in bbox)
+
+
+# ---------- parking areas ----------
+@st.cache_data(ttl=300, show_spinner=False)
+def _parking_area_geometries() -> dict[int, dict]:
+    """parking_area_id -> GeoJSON Polygon.
+
+    The list endpoint leaves out geometry, so each area's geometry comes from
+    GET /parking-areas/{id}. They are fetched in parallel and cached for 5 minutes.
+    """
+    ids = [row["parking_area_id"] for row in _get_all("/parking-areas")]
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        details = list(pool.map(lambda pid: _get(f"/parking-areas/{pid}"), ids))
+    return {d["parking_area_id"]: d["geom"] for d in details}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_parking_areas(bbox: tuple[float, float, float, float] | None = None) -> dict:
+    """Parking areas as a GeoJSON FeatureCollection.
+
+    The bbox filtering is done by the API (GET /parking-areas?bbox=...), so the
+    map and the table are both built from exactly the rows the API returned.
+    """
+    params = {}
+    if bbox is not None:
+        params["bbox"] = bbox_to_param(bbox)
+    rows = _get_all("/parking-areas", params)
+    geometries = _parking_area_geometries()
+
+    features = []
+    for row in rows:
+        geom = geometries.get(row["parking_area_id"])
+        if geom is None:  # created after the geometry cache was filled
+            geom = _get(f"/parking-areas/{row['parking_area_id']}")["geom"]
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": geom,
+                "properties": {
+                    "parking_area_id": row["parking_area_id"],
+                    "name": row["name"],
+                    "capacity": row["capacity"],
+                },
+            }
+        )
+    return {"type": "FeatureCollection", "features": features}
+
+
+def clear_cache() -> None:
+    st.cache_data.clear()

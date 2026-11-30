@@ -124,6 +124,15 @@ class LocationPingHandler:
             raise not_found("vehicle_id does not exist.")
         return self._response(ping)
 
+    def get_daily_counts(self) -> dict:
+        """Number of pings registered per calendar day (UTC). Days without any ping are not listed."""
+        dao = LocationPingDAO()
+        items = [
+            {"day": row["day"].isoformat(), "ping_count": row["ping_count"]}
+            for row in dao.get_daily_ping_counts()
+        ]
+        return {"items": items, "count": len(items)}
+
     def list_pings(self, limit, offset, vehicle_id, from_ts, to_ts, bbox) -> dict:
         if vehicle_id is not None:
             vehicle_id = require_positive_id(vehicle_id, "vehicle_id")
@@ -186,6 +195,13 @@ vehicle_pings_router = APIRouter(prefix="/vehicles", tags=["Location Pings"])
 @router.post("", status_code=201)
 def create_ping(payload: PingCreate):
     return LocationPingHandler().create_ping(payload.model_dump())
+
+
+# A fixed path such as "/daily-counts" must be registered before "/{ping_id}", or FastAPI would
+# read the word "daily-counts" as a ping id.
+@router.get("/daily-counts")
+def get_daily_ping_counts():
+    return LocationPingHandler().get_daily_counts()
 
 
 @router.get("")

@@ -74,6 +74,21 @@ class LocationPingDAO:
             result = cur.fetchone() is not None
         return result
 
+    def get_daily_ping_counts(self) -> list[dict[str, Any]]:
+        """Number of pings per calendar day (UTC), oldest day first.
+        Only days with at least one ping appear; a ping without a ts cannot be given a day."""
+        query = """
+        select ts::date as day, count(*) as ping_count
+        from location_ping
+        where ts is not null
+        group by ts::date
+        order by ts::date
+        """
+        with cursor() as cur:
+            cur.execute(query)
+            result = [dict(row) for row in cur.fetchall()]
+        return result
+
     def get_all_pings(self, limit: int, offset: int, vehicle_id: int | None = None,
                       from_ts: datetime | None = None, to_ts: datetime | None = None,
                       bbox: tuple | None = None, order_by_ts: bool = False) -> dict[str, Any]:

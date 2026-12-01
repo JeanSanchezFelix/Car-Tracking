@@ -100,3 +100,39 @@ def get_parking_areas(bbox: tuple[float, float, float, float] | None = None) -> 
 
 def clear_cache() -> None:
     st.cache_data.clear()
+
+
+# authentication
+def _post(path: str, payload: dict) -> dict:
+    """POST JSON to the API. If the API answers with an error, its own message is raised as an ApiError."""
+    try:
+        response = requests.post(f"{API_BASE_URL}{path}", json=payload, timeout=TIMEOUT)
+    except requests.RequestException as exc:
+        raise ApiError(f"Could not reach the REST API: {exc}") from exc
+    if response.status_code >= 400:
+        try:
+            detail = response.json()["detail"]
+        except (ValueError, KeyError, TypeError):
+            detail = None
+        if not isinstance(detail, str):  # e.g. an HTML error page while the server is waking up
+            detail = f"The server answered with an error ({response.status_code}). Please try again."
+        raise ApiError(detail[:1].upper() + detail[1:])
+    return response.json()
+
+
+def signup(username: str, password: str) -> dict:
+    """POST /auth/signup. Returns {"user_id", "username", "created_at"}."""
+    return _post("/auth/signup", {"username": username, "password": password})
+
+
+def login(username: str, password: str) -> dict:
+    """POST /auth/login. Returns {"message", "user_id", "username"}. Wrong credentials raise ApiError."""
+    return _post("/auth/login", {"username": username, "password": password})
+
+
+# daily ping count
+@st.cache_data(ttl=300, show_spinner=False)
+def get_daily_ping_counts() -> list[dict]:
+    """Pings registered per day: [{"day": "YYYY-MM-DD", "ping_count": <number>}, ...].
+    The API lists only the days that have at least one ping."""
+    return _get("/location-pings/daily-counts")["items"]

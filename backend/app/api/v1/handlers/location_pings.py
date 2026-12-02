@@ -133,6 +133,30 @@ class LocationPingHandler:
         ]
         return {"items": items, "count": len(items)}
 
+    def get_latest_vehicle_pings(self, limit: int, offset: int, bbox: str | None) -> dict:
+        box = parse_bbox(bbox) if bbox is not None else None
+        result = LocationPingDAO().get_latest_vehicle_pings(limit, offset, box)
+        return {
+            "type": "FeatureCollection",
+            "count": result["count"],
+            "limit": result["limit"],
+            "offset": result["offset"],
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": row["geometry"],
+                    "properties": {
+                        "vehicle_id": row["vehicle_id"],
+                        "plate_number": row["plate_number"],
+                        "ping_id": row["ping_id"],
+                        "ts": to_rfc3339(row["ts"]),
+                        "speed_kph": row["speed_kph"],
+                    },
+                }
+                for row in result["items"]
+            ],
+        }
+
     def list_pings(self, limit, offset, vehicle_id, from_ts, to_ts, bbox) -> dict:
         if vehicle_id is not None:
             vehicle_id = require_positive_id(vehicle_id, "vehicle_id")
@@ -202,6 +226,15 @@ def create_ping(payload: PingCreate):
 @router.get("/daily-counts")
 def get_daily_ping_counts():
     return LocationPingHandler().get_daily_counts()
+
+
+@router.get("/latest")
+def get_latest_vehicle_pings(
+    limit: int = Query(500, ge=0, le=MAX_BIGINT),
+    offset: int = Query(0, ge=0, le=MAX_BIGINT),
+    bbox: str | None = None,
+):
+    return LocationPingHandler().get_latest_vehicle_pings(limit, offset, bbox)
 
 
 @router.get("")

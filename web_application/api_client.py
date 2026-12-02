@@ -113,6 +113,21 @@ def get_road_segments(bbox: tuple[float, float, float, float] | None = None) -> 
     return {"type": "FeatureCollection", "features": features}
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def get_latest_vehicle_pings(bbox: tuple[float, float, float, float] | None = None) -> dict:
+    """Fetch the API-selected newest ping per vehicle, with optional latest-location bbox."""
+    params = {"bbox": bbox_to_param(bbox)} if bbox is not None else {}
+    features: list[dict] = []
+    offset = 0
+    while True:
+        page = _get("/location-pings/latest", {**params, "limit": PAGE_SIZE, "offset": offset})
+        features.extend(page["features"])
+        offset += len(page["features"])
+        if offset >= page["count"] or not page["features"]:
+            break
+    return {"type": "FeatureCollection", "features": features}
+
+
 def clear_cache() -> None:
     st.cache_data.clear()
 

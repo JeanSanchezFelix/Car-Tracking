@@ -89,6 +89,44 @@ class LocationPingDAO:
             result = [dict(row) for row in cur.fetchall()]
         return result
 
+    def get_latest_vehicle_pings(
+        self, limit: int, offset: int,
+        bbox: tuple[float, float, float, float] | None = None,
+    ) -> dict[str, Any]:
+        """Pick each vehicle's newest ping, then filter those locations by bbox."""
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        where = "WHERE latest.geom IS NOT NULL"
+        if bbox is not None:
+            params["min_lon"], params["min_lat"], params["max_lon"], params["max_lat"] = bbox
+            where += " AND ST_Intersects(latest.geom, ST_MakeEnvelope(%(min_lon)s, %(min_lat)s, %(max_lon)s, %(max_lat)s, 4326))"
+
+        latest = """
+            WITH latest AS (
+                SELECT DISTINCT ON (lp.vehicle_id)
+                       lp.vehicle_id, lp.ping_id, lp.ts, lp.geom, lp.speed_kph
+                FROM location_ping lp
+                WHERE lp.vehicle_id IS NOT NULL AND lp.ts IS NOT NULL
+                ORDER BY lp.vehicle_id, lp.ts DESC NULLS LAST, lp.ping_id DESC
+            )
+        """
+        source = f"FROM latest JOIN vehicle v ON v.vehicle_id = latest.vehicle_id {where}"
+        with cursor() as cur:
+            cur.execute(latest + f"SELECT COUNT(*) AS count {source}", params)
+            count = cur.fetchone()["count"]
+            cur.execute(
+                latest + f"""
+                SELECT latest.vehicle_id, v.plate_number, latest.ping_id,
+                       latest.ts, latest.speed_kph,
+                       ST_AsGeoJSON(latest.geom)::json AS geometry
+                {source}
+                ORDER BY latest.vehicle_id
+                LIMIT %(limit)s OFFSET %(offset)s
+                """,
+                params,
+            )
+            items = [dict(row) for row in cur.fetchall()]
+        return {"items": items, "count": count, "limit": limit, "offset": offset}
+
     def get_all_pings(self, limit: int, offset: int, vehicle_id: int | None = None,
                       from_ts: datetime | None = None, to_ts: datetime | None = None,
                       bbox: tuple | None = None, order_by_ts: bool = False) -> dict[str, Any]:

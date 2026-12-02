@@ -128,6 +128,25 @@ def get_latest_vehicle_pings(bbox: tuple[float, float, float, float] | None = No
     return {"type": "FeatureCollection", "features": features}
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def get_vehicles() -> list[dict]:
+    return _get_all("/vehicles")
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_vehicle_trips(vehicle_id: int) -> list[dict]:
+    return _get_all(f"/vehicles/{vehicle_id}/trips")
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_vehicle_breadcrumb(vehicle_id: int, from_ts: str, to_ts: str) -> list[dict]:
+    """Read every ordered ping in the requested interval, including its trip_id."""
+    return _get_all(
+        f"/vehicles/{vehicle_id}/breadcrumb",
+        {"from_ts": from_ts, "to_ts": to_ts},
+    )
+
+
 def clear_cache() -> None:
     st.cache_data.clear()
 

@@ -176,6 +176,42 @@ class LocationPingDAO:
         return self.get_all_pings(limit, offset, vehicle_id=vehicle_id, from_ts=from_ts,
                                   to_ts=to_ts, order_by_ts=True)
 
+    def get_vehicle_breadcrumb(
+        self, vehicle_id: int, start: datetime, end: datetime, limit: int, offset: int,
+    ) -> dict[str, Any]:
+        """Time-ordered displayable pings, with one deterministic trip match per ping."""
+        params = {
+            "vehicle_id": vehicle_id, "start": start, "end": end,
+            "limit": limit, "offset": offset,
+        }
+        where = """
+            WHERE lp.vehicle_id = %(vehicle_id)s
+              AND lp.ts >= %(start)s AND lp.ts <= %(end)s
+              AND lp.geom IS NOT NULL
+        """
+        with cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS count FROM location_ping lp " + where, params)
+            count = cur.fetchone()["count"]
+            cur.execute(
+                """
+                SELECT lp.ping_id, lp.ts, lp.speed_kph,
+                       ST_AsGeoJSON(lp.geom)::json AS geom,
+                       matched_trip.trip_id
+                FROM location_ping lp
+                LEFT JOIN LATERAL (
+                    SELECT t.trip_id
+                    FROM trip t
+                    WHERE t.vehicle_id = lp.vehicle_id
+                      AND lp.ts >= t.start_ts AND lp.ts <= t.end_ts
+                    ORDER BY t.start_ts DESC NULLS LAST, t.trip_id DESC
+                    LIMIT 1
+                ) matched_trip ON TRUE
+                """ + where + " ORDER BY lp.ts, lp.ping_id LIMIT %(limit)s OFFSET %(offset)s",
+                params,
+            )
+            items = [dict(row) for row in cur.fetchall()]
+        return {"items": items, "count": count, "limit": limit, "offset": offset}
+
     def update_ping(self, ping_id: int, fields: dict) -> dict[str, Any] | None:
         """Partial update: only the columns present in `fields` are changed.
         Returns the updated ping, or None if the ping does not exist."""

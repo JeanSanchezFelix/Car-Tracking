@@ -176,6 +176,26 @@ class LocationPingHandler:
         result["items"] = [self._vehicle_ping_item(p) for p in result["items"]]
         return {"vehicle_id": vehicle_id, **result}
 
+    def get_vehicle_breadcrumb(
+        self, vehicle_id: int, from_ts: str, to_ts: str, limit: int, offset: int,
+    ) -> dict:
+        vehicle_id = require_positive_id(vehicle_id, "vehicle_id")
+        start, end = self._time_range(from_ts, to_ts)
+        dao = LocationPingDAO()
+        self._require_vehicle(dao, vehicle_id)
+        result = dao.get_vehicle_breadcrumb(vehicle_id, start, end, limit, offset)
+        result["items"] = [
+            {
+                "ping_id": row["ping_id"],
+                "ts": to_rfc3339(row["ts"]),
+                "geom": row["geom"],
+                "speed_kph": row["speed_kph"],
+                "trip_id": row["trip_id"],
+            }
+            for row in result["items"]
+        ]
+        return {"vehicle_id": vehicle_id, **result}
+
     def get_ping(self, ping_id: int) -> dict:
         ping_id = require_positive_id(ping_id, "ping_id")
         dao = LocationPingDAO()
@@ -273,3 +293,16 @@ def get_vehicle_pings(
     to_ts: str | None = None,
 ):
     return LocationPingHandler().list_vehicle_pings(vehicle_id, limit, offset, from_ts, to_ts)
+
+
+@vehicle_pings_router.get("/{vehicle_id}/breadcrumb")
+def get_vehicle_breadcrumb(
+    vehicle_id: int,
+    from_ts: str,
+    to_ts: str,
+    limit: int = Query(500, ge=0, le=MAX_BIGINT),
+    offset: int = Query(0, ge=0, le=MAX_BIGINT),
+):
+    return LocationPingHandler().get_vehicle_breadcrumb(
+        vehicle_id, from_ts, to_ts, limit, offset,
+    )

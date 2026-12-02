@@ -16,6 +16,7 @@ pages = [
     st.Page("views/parking_areas.py", title="Parking areas", icon=":material/local_parking:"),
     st.Page("views/road_segments.py", title="Road segments", icon=":material/route:"),
     st.Page("views/latest_pings.py", title="Latest vehicle pings", icon=":material/location_on:"),
+    st.Page("views/breadcrumb.py", title="Vehicle breadcrumb", icon=":material/timeline:"),
     st.Page("views/daily_pings.py", title="Daily ping count", icon=":material/bar_chart:"),
 ]
 

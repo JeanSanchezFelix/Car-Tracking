@@ -1,7 +1,8 @@
 import json
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictInt, StrictStr
 
 from backend.app.dao.parking_areas import ParkingArea, ParkingAreaDAO
@@ -77,6 +78,27 @@ class ParkingAreaHandler:
         result["items"] = [self._response(row, include_geom=False) for row in result["items"]]
         return result
 
+    def get_parking_areas_geojson(self, limit: int, offset: int, name: str | None, bbox: str | None) -> dict:
+        name = clean_text(name, "name") or None
+        box = parse_bbox(bbox) if bbox is not None else None
+        result = ParkingAreaDAO().get_parking_areas_geojson(
+            limit=limit, offset=offset, name=name, bbox=box,
+        )
+        return {
+            "type": "FeatureCollection",
+            "count": result["count"],
+            "limit": result["limit"],
+            "offset": result["offset"],
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": row["geom"],
+                    "properties": self._response(row, include_geom=False),
+                }
+                for row in result["items"]
+            ],
+        }
+
     def get_parking_area(self, parking_area_id: int) -> dict:
         parking_area_id = require_positive_id(parking_area_id, "parking_area_id")
         dao = ParkingAreaDAO()
@@ -123,6 +145,18 @@ def list_parking_areas(
     bbox: str | None = None,
 ):
     return ParkingAreaHandler().list_parking_areas(limit, offset, name, bbox)
+
+
+# Register the literal route before /{parking_area_id}.
+@router.get("/geojson", response_class=Response, responses={200: {"content": {"application/geo+json": {}}}})
+def get_parking_areas_geojson(
+    limit: int = Query(500, ge=0, le=MAX_BIGINT),
+    offset: int = Query(0, ge=0, le=MAX_BIGINT),
+    name: str | None = None,
+    bbox: str | None = None,
+):
+    result = ParkingAreaHandler().get_parking_areas_geojson(limit, offset, name, bbox)
+    return JSONResponse(content=result, media_type="application/geo+json")
 
 
 @router.get("/{parking_area_id}")

@@ -1,14 +1,14 @@
 # Car Tracking
 
-Vehicle tracking system backed by PostgreSQL 17 + PostGIS. **Phase I** covers the database schema and a Python ETL pipeline that loads the provided Parquet datasets. **Phase II** adds a FastAPI REST API (`backend/`) that follows the handler and DAO pattern, hosted on Render. Later phases add a map visualization and a traffic-statistics dashboard.
+Vehicle tracking system backed by PostgreSQL 17 + PostGIS. It loads the provided Parquet datasets and includes a FastAPI REST API (`backend/`) using handlers and DAOs, plus a Streamlit web application (`web_application/`) with login, maps, and a daily ping chart. The frontend reads data through the REST API, not directly from PostgreSQL.
 
-## Deployed API
+## Deployed services
 
-| Setting   | Value |
-| --------- | ----- |
-| Host      | `car-tracking-290t.onrender.com` |
-| Base URL  | <https://car-tracking-290t.onrender.com/api/v1> |
-| Docs      | <https://car-tracking-290t.onrender.com/docs> |
+| Service | URL |
+| --- | --- |
+| Streamlit frontend | <https://car-tracking-map.onrender.com/> |
+| REST API base | <https://car-tracking-290t.onrender.com/api/v1> |
+| API docs | <https://car-tracking-290t.onrender.com/docs> |
 
 ## Team
 
@@ -21,11 +21,10 @@ Vehicle tracking system backed by PostgreSQL 17 + PostGIS. **Phase I** covers th
 - PostgreSQL 17 + PostGIS (Docker)
 - Python (ETL), Parquet as input format
 - All geometries stored in WGS84 (SRID 4326)
-- No ORM, plain SQL only
 
 ## Project Structure
 
-```
+```txt
 Car-Tracking/
 |-- backend/
 |   |-- main.py              # FastAPI entry point
@@ -34,6 +33,7 @@ Car-Tracking/
 |       |-- dao/             # SQL queries
 |       |-- config/          # Database connection settings
 |       `-- utils/           # Geometry, time, and validation helpers
+|-- web_application/         # Streamlit pages and REST API client
 |-- dataset/
 |   |-- schemas/             # One CREATE TABLE script per table
 |   `-- parquets/            # Input Parquet files
@@ -46,11 +46,12 @@ Car-Tracking/
 
 ## Database Schema
 
-11 tables:
+12 tables:
 
 - **Lookup:** `vehicle_kind`, `fuel_type`, `vehicle_status`
 - **Fleet:** `vehicle_type`, `vehicle`, `driver`, `vehicle_assignment`
 - **Geospatial:** `location_ping` (Point), `trip` (Points), `road_segment` (LineString), `parking_area` (Polygon)
+- **Authentication:** `users`
 
 Tables have foreign keys, so scripts must run in this order:
 
@@ -58,6 +59,7 @@ Tables have foreign keys, so scripts must run in this order:
 2. `vehicle_type`
 3. `vehicle`
 4. `vehicle_assignment`, `location_ping`, `trip`
+5. `users`
 
 Table Diagram:
 
@@ -152,3 +154,23 @@ vehicle_type  -->  vehicle_kind : vehicle_kind_id
 ```
 
 All geometry columns are stored with SRID 4326 (WGS84).
+
+## Run the app locally
+
+Apply [`dataset/schemas/users.sql`](dataset/schemas/users.sql) once to the local database before testing signup and login. Set the local database credentials through the existing environment configuration; do not commit them. From the repository root, install the frontend requirements and start the API:
+
+```powershell
+pip install -r web_application/requirements.txt
+$env:DB_TARGET = "local"
+uvicorn backend.main:app --port 8000
+```
+
+In another PowerShell terminal:
+
+```powershell
+Set-Location web_application
+$env:API_BASE_URL = "http://127.0.0.1:8000/api/v1"
+streamlit run app.py
+```
+
+For the Render frontend, set `API_BASE_URL` to the deployed API base URL. Deploy the API first, then the frontend, and verify the routes in `/docs` before the browser walkthrough.

@@ -103,6 +103,29 @@ class ParkingAreaDAO:
             items = [dict(row) for row in cur.fetchall()]
         return {"items": items, "limit": limit, "offset": offset, "count": count}
 
+    def get_parking_areas_geojson(
+        self,
+        *,
+        limit: int = 500,
+        offset: int = 0,
+        name: str | None = None,
+        bbox: tuple[float, float, float, float] | None = None,
+    ) -> dict[str, Any]:
+        """Fetch one page of polygons without one detail request per area."""
+        conditions, filter_values = self._filters(name=name, bbox=bbox)
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        with cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) AS count FROM parking_area{where}", filter_values)
+            count = cur.fetchone()["count"]
+            cur.execute(
+                f"SELECT {self._DETAIL_COLUMNS} FROM parking_area"
+                + where
+                + " ORDER BY parking_area_id LIMIT %s OFFSET %s",
+                [*filter_values, limit, offset],
+            )
+            items = [dict(row) for row in cur.fetchall()]
+        return {"items": items, "limit": limit, "offset": offset, "count": count}
+
     def get_parking_area_by_id(self, parking_area_id: int) -> dict[str, Any] | None:
         with cursor() as cur:
             cur.execute(

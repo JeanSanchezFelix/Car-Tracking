@@ -137,14 +137,13 @@ class RoadSegmentHandler:
         self, limit: int, offset: int, name: str | None,
         min_speed_kph: int | None, max_speed_kph: int | None, bbox: str | None,
     ) -> dict:
-        if bbox is not None:
-            raise bad_request("This endpoint does not accept a bbox parameter.")
         name = clean_text(name, "name") or None
         self._check_speed_range(min_speed_kph, max_speed_kph)
+        box = parse_bbox(bbox) if bbox is not None else None
         dao = RoadSegmentDAO()
         result = dao.get_road_segments_geojson(
             limit=limit, offset=offset, name=name,
-            min_speed_kph=min_speed_kph, max_speed_kph=max_speed_kph,
+            min_speed_kph=min_speed_kph, max_speed_kph=max_speed_kph, bbox=box,
         )
         return {
             "type": "FeatureCollection",
@@ -191,7 +190,7 @@ def get_road_segments_geojson(
     name: str | None = None,
     min_speed_kph: int | None = Query(None, ge=0, le=MAX_BIGINT),
     max_speed_kph: int | None = Query(None, ge=0, le=MAX_BIGINT),
-    bbox: str | None = Query(None, include_in_schema=False),
+    bbox: str | None = None,
 ):
     result = RoadSegmentHandler().get_road_segments_geojson(
         limit, offset, name, min_speed_kph, max_speed_kph, bbox

@@ -175,11 +175,13 @@ class RoadSegmentDAO:
         name: str | None = None,
         min_speed_kph: int | None = None,
         max_speed_kph: int | None = None,
+        bbox: tuple[float, float, float, float] | None = None,
     ) -> dict[str, Any]:
         conditions, filter_values = self._filters(
             name=name,
             min_speed_kph=min_speed_kph,
             max_speed_kph=max_speed_kph,
+            bbox=bbox,
         )
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with cursor() as cur:

@@ -98,6 +98,21 @@ def get_parking_areas(bbox: tuple[float, float, float, float] | None = None) -> 
     return {"type": "FeatureCollection", "features": features}
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def get_road_segments(bbox: tuple[float, float, float, float] | None = None) -> dict:
+    """Fetch every road feature through the API's GeoJSON route."""
+    params = {"bbox": bbox_to_param(bbox)} if bbox is not None else {}
+    features: list[dict] = []
+    offset = 0
+    while True:
+        page = _get("/road-segments/geojson", {**params, "limit": PAGE_SIZE, "offset": offset})
+        features.extend(page["features"])
+        offset += len(page["features"])
+        if offset >= page["count"] or not page["features"]:
+            break
+    return {"type": "FeatureCollection", "features": features}
+
+
 def clear_cache() -> None:
     st.cache_data.clear()
 

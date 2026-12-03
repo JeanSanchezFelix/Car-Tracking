@@ -4,7 +4,6 @@ The web application never talks to PostgreSQL directly; it only uses these helpe
 """
 
 import os
-from concurrent.futures import ThreadPoolExecutor
 
 import requests
 import streamlit as st
@@ -15,6 +14,7 @@ API_BASE_URL = os.environ.get(
 
 TIMEOUT = 60  # Render free instances can take a while to wake up
 PAGE_SIZE = 500
+ROAD_PAGE_SIZE = 5000
 
 
 class ApiError(Exception):
@@ -54,48 +54,67 @@ def bbox_to_param(bbox: tuple[float, float, float, float] | None) -> str | None:
 
 # ---------- parking areas ----------
 @st.cache_data(ttl=300, show_spinner=False)
-def _parking_area_geometries() -> dict[int, dict]:
-    """parking_area_id -> GeoJSON Polygon.
-
-    The list endpoint leaves out geometry, so each area's geometry comes from
-    GET /parking-areas/{id}. They are fetched in parallel and cached for 5 minutes.
-    """
-    ids = [row["parking_area_id"] for row in _get_all("/parking-areas")]
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        details = list(pool.map(lambda pid: _get(f"/parking-areas/{pid}"), ids))
-    return {d["parking_area_id"]: d["geom"] for d in details}
+def get_parking_areas(bbox: tuple[float, float, float, float] | None = None) -> dict:
+    """Fetch parking polygons in pages through one GeoJSON collection route."""
+    params = {"bbox": bbox_to_param(bbox)} if bbox is not None else {}
+    features: list[dict] = []
+    offset = 0
+    while True:
+        page = _get("/parking-areas/geojson", {**params, "limit": PAGE_SIZE, "offset": offset})
+        features.extend(page["features"])
+        offset += len(page["features"])
+        if offset >= page["count"] or not page["features"]:
+            break
+    return {"type": "FeatureCollection", "features": features}
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def get_parking_areas(bbox: tuple[float, float, float, float] | None = None) -> dict:
-    """Parking areas as a GeoJSON FeatureCollection.
-
-    The bbox filtering is done by the API (GET /parking-areas?bbox=...), so the
-    map and the table are both built from exactly the rows the API returned.
-    """
-    params = {}
-    if bbox is not None:
-        params["bbox"] = bbox_to_param(bbox)
-    rows = _get_all("/parking-areas", params)
-    geometries = _parking_area_geometries()
-
-    features = []
-    for row in rows:
-        geom = geometries.get(row["parking_area_id"])
-        if geom is None:  # created after the geometry cache was filled
-            geom = _get(f"/parking-areas/{row['parking_area_id']}")["geom"]
-        features.append(
-            {
-                "type": "Feature",
-                "geometry": geom,
-                "properties": {
-                    "parking_area_id": row["parking_area_id"],
-                    "name": row["name"],
-                    "capacity": row["capacity"],
-                },
-            }
-        )
+def get_road_segments(bbox: tuple[float, float, float, float] | None = None) -> dict:
+    """Fetch every road feature through the API's GeoJSON route."""
+    params = {"bbox": bbox_to_param(bbox)} if bbox is not None else {}
+    features: list[dict] = []
+    offset = 0
+    while True:
+        page = _get("/road-segments/geojson/bbox", {**params, "limit": ROAD_PAGE_SIZE, "offset": offset})
+        features.extend(page["features"])
+        offset += len(page["features"])
+        if offset >= page["count"] or not page["features"]:
+            break
     return {"type": "FeatureCollection", "features": features}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_latest_vehicle_pings(bbox: tuple[float, float, float, float] | None = None) -> dict:
+    """Fetch the API-selected newest ping per vehicle, with optional latest-location bbox."""
+    params = {"bbox": bbox_to_param(bbox)} if bbox is not None else {}
+    features: list[dict] = []
+    offset = 0
+    while True:
+        page = _get("/location-pings/latest", {**params, "limit": PAGE_SIZE, "offset": offset})
+        features.extend(page["features"])
+        offset += len(page["features"])
+        if offset >= page["count"] or not page["features"]:
+            break
+    return {"type": "FeatureCollection", "features": features}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_vehicles() -> list[dict]:
+    return _get_all("/vehicles")
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_vehicle_trips(vehicle_id: int) -> list[dict]:
+    return _get_all(f"/vehicles/{vehicle_id}/trips")
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_vehicle_breadcrumb(vehicle_id: int, from_ts: str, to_ts: str) -> list[dict]:
+    """Read every ordered ping in the requested interval, including its trip_id."""
+    return _get_all(
+        f"/vehicles/{vehicle_id}/breadcrumb",
+        {"from_ts": from_ts, "to_ts": to_ts},
+    )
 
 
 def clear_cache() -> None:

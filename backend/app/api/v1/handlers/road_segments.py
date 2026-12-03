@@ -139,12 +139,21 @@ class RoadSegmentHandler:
     ) -> dict:
         if bbox is not None:
             raise bad_request("This endpoint does not accept a bbox parameter.")
+        return self.get_road_segments_geojson_bbox(
+            limit, offset, name, min_speed_kph, max_speed_kph, None,
+        )
+
+    def get_road_segments_geojson_bbox(
+        self, limit: int, offset: int, name: str | None,
+        min_speed_kph: int | None, max_speed_kph: int | None, bbox: str | None,
+    ) -> dict:
         name = clean_text(name, "name") or None
         self._check_speed_range(min_speed_kph, max_speed_kph)
+        box = parse_bbox(bbox) if bbox is not None else None
         dao = RoadSegmentDAO()
         result = dao.get_road_segments_geojson(
             limit=limit, offset=offset, name=name,
-            min_speed_kph=min_speed_kph, max_speed_kph=max_speed_kph,
+            min_speed_kph=min_speed_kph, max_speed_kph=max_speed_kph, bbox=box,
         )
         return {
             "type": "FeatureCollection",
@@ -194,6 +203,21 @@ def get_road_segments_geojson(
     bbox: str | None = Query(None, include_in_schema=False),
 ):
     result = RoadSegmentHandler().get_road_segments_geojson(
+        limit, offset, name, min_speed_kph, max_speed_kph, bbox
+    )
+    return JSONResponse(content=result, media_type="application/geo+json")
+
+
+@router.get("/geojson/bbox", response_class=Response, responses={200: {"content": {"application/geo+json": {}}}})
+def get_road_segments_geojson_bbox(
+    limit: int = Query(15000, ge=0, le=MAX_BIGINT),
+    offset: int = Query(0, ge=0, le=MAX_BIGINT),
+    name: str | None = None,
+    min_speed_kph: int | None = Query(None, ge=0, le=MAX_BIGINT),
+    max_speed_kph: int | None = Query(None, ge=0, le=MAX_BIGINT),
+    bbox: str | None = None,
+):
+    result = RoadSegmentHandler().get_road_segments_geojson_bbox(
         limit, offset, name, min_speed_kph, max_speed_kph, bbox
     )
     return JSONResponse(content=result, media_type="application/geo+json")

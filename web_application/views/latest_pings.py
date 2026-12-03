@@ -1,6 +1,8 @@
 """One latest ping per vehicle, shown on a map and in a matching table."""
 
+from collections import Counter, defaultdict
 from html import escape
+from math import cos, pi, sin
 
 import folium
 import pandas as pd
@@ -24,17 +26,38 @@ except api.ApiError as exc:
     st.stop()
 
 features = collection["features"]
+locations = [tuple(feature["geometry"]["coordinates"]) for feature in features]
+location_counts = Counter(locations)
+location_indices = defaultdict(int)
 map_col, side_col = st.columns([3, 1], gap="medium")
 
 with map_col:
     m = map_tools.base_map(bbox)
     markers = MarkerCluster(
         name="Vehicles",
-        options={"showCoverageOnHover": False, "spiderfyOnMaxZoom": True},
+        options={
+            "showCoverageOnHover": False,
+            "disableClusteringAtZoom": 18,
+            "spiderfyOnMaxZoom": False,
+        },
     ).add_to(m)
     for feature in features:
         properties = feature["properties"]
         coordinates = feature["geometry"]["coordinates"]
+        location = tuple(coordinates)
+        count = location_counts[location]
+        icon_options = {}
+        if count > 1:
+            # Keep the real coordinates; offset only the icon so identical pings
+            # become individually clickable when clustering ends at zoom 18.
+            index = location_indices[location]
+            location_indices[location] += 1
+            angle = 2 * pi * index / count - pi / 2
+            radius = max(30, 6 * count)
+            icon_options["icon_anchor"] = (
+                17 - round(radius * cos(angle)),
+                42 - round(radius * sin(angle)),
+            )
         speed = properties["speed_kph"]
         plate = escape(properties["plate_number"] or "Unknown")
         detail = (
@@ -48,7 +71,7 @@ with map_col:
             location=[coordinates[1], coordinates[0]],
             tooltip=plate,
             popup=folium.Popup(detail, max_width=300),
-            icon=folium.Icon(color="blue", icon="car", prefix="fa"),
+            icon=folium.Icon(color="blue", icon="car", prefix="fa", **icon_options),
         ).add_to(markers)
     if bbox is not None:
         map_tools.fit_map(m, bbox, None)
@@ -66,7 +89,7 @@ if new_bbox is not None and new_bbox != bbox:
     st.rerun()
 
 with side_col:
-    st.caption("Numbered circles show how many vehicles are close together. Click one to zoom in or separate the markers, then click a car for its latest ping details.")
+    st.caption("Numbered circles show vehicles close together. Zoom in to separate the cars, then click one for its latest ping details.")
     st.divider()
     map_tools.bbox_controls(BBOX_KEY)
     st.divider()

@@ -75,7 +75,7 @@ def get_road_segments(bbox: tuple[float, float, float, float] | None = None) -> 
     features: list[dict] = []
     offset = 0
     while True:
-        page = _get("/road-segments/geojson", {**params, "limit": ROAD_PAGE_SIZE, "offset": offset})
+        page = _get("/road-segments/geojson/bbox", {**params, "limit": ROAD_PAGE_SIZE, "offset": offset})
         features.extend(page["features"])
         offset += len(page["features"])
         if offset >= page["count"] or not page["features"]:

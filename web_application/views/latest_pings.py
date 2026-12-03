@@ -5,6 +5,7 @@ from html import escape
 import folium
 import pandas as pd
 import streamlit as st
+from folium.plugins import MarkerCluster
 from streamlit_folium import st_folium
 
 import api_client as api
@@ -27,6 +28,10 @@ map_col, side_col = st.columns([3, 1], gap="medium")
 
 with map_col:
     m = map_tools.base_map(bbox)
+    markers = MarkerCluster(
+        name="Vehicles",
+        options={"showCoverageOnHover": False, "spiderfyOnMaxZoom": True},
+    ).add_to(m)
     for feature in features:
         properties = feature["properties"]
         coordinates = feature["geometry"]["coordinates"]
@@ -44,7 +49,7 @@ with map_col:
             tooltip=plate,
             popup=folium.Popup(detail, max_width=300),
             icon=folium.Icon(color="blue", icon="car", prefix="fa"),
-        ).add_to(m)
+        ).add_to(markers)
     if bbox is not None:
         map_tools.fit_map(m, bbox, None)
     output = st_folium(
@@ -61,7 +66,7 @@ if new_bbox is not None and new_bbox != bbox:
     st.rerun()
 
 with side_col:
-    st.caption("Click a vehicle marker to see its latest ping details.")
+    st.caption("Numbered circles show how many vehicles are close together. Click one to zoom in or separate the markers, then click a car for its latest ping details.")
     st.divider()
     map_tools.bbox_controls(BBOX_KEY)
     st.divider()
